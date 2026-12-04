@@ -813,3 +813,76 @@ func TestStatusDescriptionFitsGitHubLimit(t *testing.T) {
 		t.Errorf("description is %d characters, want at most %d", got, githubStatusDescriptionLimit)
 	}
 }
+
+// A rule that narrows its approvers must accept the login it names even when the
+// repository list omits it, and the repository approvers must not satisfy the
+// narrowed rule.
+func TestRuleApproversOverrideRepositoryApprovers(t *testing.T) {
+	const policy = `
+repositories:
+  - name: "tikv/pd"
+    patterns:
+      - name: go_mod_version
+        description: go.mod directives need review
+        regex: '^\s*(?:go|toolchain)\s+.*$'
+        files:
+          - "go.mod"
+        approvers:
+          - "go-owner"
+    approvers:
+      - "reviewer-one"
+settings:
+  min_approvals: 1
+  check_behavior:
+    mode: check_and_fail
+`
+	goModChange := []github.PullRequestChange{{
+		Filename:  "go.mod",
+		Additions: 1,
+		Patch:     "@@ -3,1 +3,2 @@\n go 1.24.0\n+toolchain go1.26.4",
+	}}
+
+	tests := []struct {
+		name      string
+		approver  string
+		wantState string
+	}{
+		{
+			name:      "the repository approver cannot approve the narrowed rule",
+			approver:  "reviewer-one",
+			wantState: github.StatusFailure,
+		},
+		{
+			name:      "the rule approver approves it",
+			approver:  "go-owner",
+			wantState: github.StatusSuccess,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := newFakeGitHub()
+			fake.changes = goModChange
+			fake.comments = []github.IssueComment{notification(tt.approver)}
+			h := newTestPlugin(t, policy, fake, false)
+
+			if err := h.evaluate("tikv", "pd", 1, "abc123", "base123"); err != nil {
+				t.Fatalf("evaluate: %v", err)
+			}
+
+			statuses := fake.recordedStatuses()
+			if len(statuses) != 1 {
+				t.Fatalf("got %d statuses, want 1", len(statuses))
+			}
+			if statuses[0].State != tt.wantState {
+				t.Errorf("state = %q, want %q (description: %s)", statuses[0].State, tt.wantState, statuses[0].Description)
+			}
+			if tt.wantState == github.StatusFailure && !strings.Contains(statuses[0].Description, "go-owner") {
+				t.Errorf("description %q does not name the rule approver", statuses[0].Description)
+			}
+			if tt.wantState == github.StatusSuccess && !strings.Contains(statuses[0].Description, "go-owner") {
+				t.Errorf("description %q does not name the approver", statuses[0].Description)
+			}
+		})
+	}
+}

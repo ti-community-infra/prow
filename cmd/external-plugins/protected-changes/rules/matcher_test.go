@@ -17,6 +17,7 @@ limitations under the License.
 package rules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -539,12 +540,13 @@ repositories:
 			if verdict.Approved != tt.want {
 				t.Errorf("approved = %v, want %v", verdict.Approved, tt.want)
 			}
-			if len(verdict.ApprovedBy) != len(tt.wantBy) {
-				t.Fatalf("approved by %v, want %v", verdict.ApprovedBy, tt.wantBy)
+			approvedBy := verdictApprovers(verdict)
+			if len(approvedBy) != len(tt.wantBy) {
+				t.Fatalf("approved by %v, want %v", approvedBy, tt.wantBy)
 			}
 			for i := range tt.wantBy {
-				if verdict.ApprovedBy[i] != tt.wantBy[i] {
-					t.Errorf("approved by %v, want %v", verdict.ApprovedBy, tt.wantBy)
+				if approvedBy[i] != tt.wantBy[i] {
+					t.Errorf("approved by %v, want %v", approvedBy, tt.wantBy)
 				}
 			}
 		})
@@ -610,3 +612,96 @@ repositories:
         description: Pattern for error variables
         regex: '(?:^|\s)error!\(\s*(\?%?\w+(?:\s*[,;]\s*[^)]*)?)'
 `
+
+// verdictApprovers flattens the approvers that approved a verdict, so a test
+// needs no knowledge of how matches are grouped into requirements.
+func verdictApprovers(verdict *Verdict) []string {
+	var logins []string
+	for _, requirement := range verdict.Requirements {
+		logins = append(logins, requirement.ApprovedBy...)
+	}
+	return logins
+}
+
+// A rule may narrow its approvers, and each narrowed group is met on its own:
+// the repository approvers cannot approve the rule, and the rule's approvers
+// cannot approve the rest of the policy.
+func TestEvaluatePerRuleApprovers(t *testing.T) {
+	checker := newTestChecker(t, `
+settings:
+  min_approvals: 1
+repositories:
+  - name: test/repo
+    patterns:
+      - name: "error_log"
+        regex: 'log\\.Error'
+      - name: "go_mod_version"
+        regex: '^\s*go\s+'
+        files: ["go.mod"]
+        approvers: ["GoOwner", "OtherGoOwner"]
+    approvers: ["LogOwner"]
+`)
+
+	matches := []Match{
+		{File: "pkg/log.go", Pattern: "error_log", Line: `log.Error("x")`},
+		{File: "go.mod", Pattern: "go_mod_version", Line: "go 1.26.4"},
+	}
+
+	tests := []struct {
+		name       string
+		approvers  []string
+		want       bool
+		wantGroups int
+	}{
+		{name: "neither approved", want: false, wantGroups: 2},
+		{name: "only the repository approver approves the error log", approvers: []string{"LogOwner"}, want: false, wantGroups: 2},
+		{name: "only the rule approver approves go.mod", approvers: []string{"GoOwner"}, want: false, wantGroups: 2},
+		{name: "both requirements approved", approvers: []string{"LogOwner", "GoOwner"}, want: true, wantGroups: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			verdict, err := checker.Evaluate("test/repo", matches, tt.approvers)
+			if err != nil {
+				t.Fatalf("evaluate: %v", err)
+			}
+			if verdict.Approved != tt.want {
+				t.Errorf("approved = %v, want %v", verdict.Approved, tt.want)
+			}
+			if len(verdict.Requirements) != tt.wantGroups {
+				t.Fatalf("got %d requirements, want %d: %+v", len(verdict.Requirements), tt.wantGroups, verdict.Requirements)
+			}
+			for _, requirement := range verdict.Requirements {
+				if slices.Contains(requirement.Rules, "go_mod_version") {
+					if !slices.Equal(requirement.Approvers, []string{"GoOwner", "OtherGoOwner"}) {
+						t.Errorf("go_mod_version approvers = %v, want the rule override", requirement.Approvers)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A rule that narrows its approvers must still accept the approver it names,
+// even when the repository list omits that login.
+func TestRequiredApproversUnionsRuleOverrides(t *testing.T) {
+	checker := newTestChecker(t, `
+repositories:
+  - name: test/repo
+    patterns:
+      - name: "go_mod_version"
+        regex: '^\s*go\s+'
+        approvers: ["GoOwner"]
+      - name: "error_log"
+        regex: 'log\.Error'
+        approvers: ["LogOwner"]
+    approvers: ["RepoOwner"]
+`)
+
+	repo := checker.config.GetRepository("test/repo")
+	got := repo.RequiredApprovers()
+	want := []string{"RepoOwner", "GoOwner", "LogOwner"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("required approvers = %v, want %v", got, want)
+	}
+}
