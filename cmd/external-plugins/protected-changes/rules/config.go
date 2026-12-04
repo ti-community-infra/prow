@@ -50,6 +50,11 @@ type Pattern struct {
 	Regex       string   `yaml:"regex"`
 	Files       []string `yaml:"files,omitempty"`
 	Excludes    []string `yaml:"excludes,omitempty"`
+	// Approvers narrows who may approve this rule's matches. When it is empty
+	// the repository approvers apply; when it is set, only these logins approve
+	// this rule, so a review that needs different reviewers (a go.mod directive
+	// bump, say) does not widen to every approver of the repository.
+	Approvers []string `yaml:"approvers,omitempty"`
 
 	compiled *regexp.Regexp
 }
@@ -151,6 +156,51 @@ func (c *Config) GetRepository(name string) *Repository {
 		}
 	}
 	return nil
+}
+
+// Pattern returns the rule named name, or nil when the repository has no such
+// rule.
+func (r *Repository) Pattern(name string) *Pattern {
+	for i := range r.Patterns {
+		if r.Patterns[i].Name == name {
+			return &r.Patterns[i]
+		}
+	}
+	return nil
+}
+
+// ApproversFor returns the logins that may approve a change matched by pattern.
+// A rule that lists its own approvers overrides the repository list, which lets
+// one rule need a different reviewer than the rest of the policy.
+func (r *Repository) ApproversFor(pattern *Pattern) []string {
+	if pattern != nil && len(pattern.Approvers) > 0 {
+		return pattern.Approvers
+	}
+	return r.Approvers
+}
+
+// RequiredApprovers returns every login that may approve some rule of the
+// repository: the repository list plus the rules that override it. It is the
+// whitelist pull request approvals are filtered by, so an approval a rule
+// accepts is never dropped because another rule lists different reviewers.
+func (r *Repository) RequiredApprovers() []string {
+	seen := map[string]bool{}
+	var logins []string
+	add := func(list []string) {
+		for _, login := range list {
+			if login == "" || seen[login] {
+				continue
+			}
+			seen[login] = true
+			logins = append(logins, login)
+		}
+	}
+
+	add(r.Approvers)
+	for i := range r.Patterns {
+		add(r.Patterns[i].Approvers)
+	}
+	return logins
 }
 
 // matchesAnyPattern reports whether filePath matches any of the glob patterns.

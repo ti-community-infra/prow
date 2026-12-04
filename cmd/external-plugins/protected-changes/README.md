@@ -50,8 +50,9 @@ text is ignored.
    reads the review state: the latest review of each person wins, and a later
    `CHANGES_REQUESTED` or a dismissal withdraws.
 
-Either way the result is filtered by the repository's `approvers` list, so who
-may approve does not change: only how an approval is detected.
+Either way the result is filtered by the approvers the policy lists for the
+matched rules, so who may approve does not change: only how an approval is
+detected.
 
 ## Policy
 
@@ -69,6 +70,7 @@ repositories:
         regex: '^\s*(?:go|toolchain)\s+.*$'
         files: ["go.mod"]          # optional; a bare name matches the basename
         excludes: ["tools/**"]     # optional, relative to the file path
+        approvers: ["qw4990"]      # optional; overrides the list below for this rule
     approvers: ["XuHuaiyu"]        # verbatim GitHub logins, case sensitive
 settings:
   min_approvals: 1
@@ -77,6 +79,12 @@ settings:
   hint: "How to change the policy."
 ```
 
+- A rule that sets `approvers` is approved only by those logins; a rule without
+  it inherits the repository list. Each distinct list is met on its own, so a
+  pull request touching a narrowed rule and an inherited one needs an approval
+  from each list, and `min_approvals` applies per list. Use this when one review
+  needs different people than the rest of the repository, such as a `go.mod`
+  directive that only the dependency owners should approve.
 - A rule without `files` applies to every changed file.
 - A pattern without `/` in `files` matches the file basename, so `go.mod` also
   covers `tools/foo/go.mod`.

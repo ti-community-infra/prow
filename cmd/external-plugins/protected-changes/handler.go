@@ -221,7 +221,10 @@ func (h *handler) evaluate(org, repo string, number int, sha, baseSHA string) er
 
 	repoConfig := config.GetRepository(fullName)
 
-	approvers, comments, err := h.approvals(org, repo, number, repoConfig.Approvers)
+	// Filter approvals by every login the policy lets approve some rule, not just
+	// the repository list: a rule that narrows its approvers may name someone the
+	// repository list does not.
+	approvers, comments, err := h.approvals(org, repo, number, repoConfig.RequiredApprovers())
 	if err != nil {
 		return h.reportFailure(org, repo, sha, "could not read the approval state", err)
 	}
@@ -294,22 +297,72 @@ func (h *handler) describe(verdict *rules.Verdict) (string, string) {
 
 	if verdict.Approved {
 		return truncate(fmt.Sprintf("%d protected rule(s) matched, approved by %s.",
-			ruleCount, strings.Join(verdict.ApprovedBy, ", ")), githubStatusDescriptionLimit), github.StatusSuccess
+			ruleCount, strings.Join(approvedBy(verdict), ", ")), githubStatusDescriptionLimit), github.StatusSuccess
 	}
 
-	if len(verdict.Required) == 0 {
-		// Nobody can approve, so the check can never pass: say so instead of
-		// asking for an approval that no login can satisfy.
-		return truncate(fmt.Sprintf("%d protected rule(s) matched, but no approver is configured for this repository.",
-			ruleCount), githubStatusDescriptionLimit), github.StatusError
+	if unapprovable := rulesWithoutApprovers(verdict); len(unapprovable) > 0 {
+		// Nobody can approve these rules, so the check can never pass: say so
+		// instead of asking for an approval that no login can satisfy.
+		return truncate(fmt.Sprintf("%d protected rule(s) matched, but no approver is configured for %s.",
+			ruleCount, strings.Join(unapprovable, ", ")), githubStatusDescriptionLimit), github.StatusError
 	}
 
 	description := fmt.Sprintf("%d protected rule(s) matched, approval needed from %s.",
-		ruleCount, strings.Join(verdict.Required, ", "))
+		ruleCount, strings.Join(pendingApprovers(verdict), ", "))
 	if verdict.Mode == rules.ModeWarn {
 		return truncate(description+" (advisory)", githubStatusDescriptionLimit), github.StatusSuccess
 	}
 	return truncate(description, githubStatusDescriptionLimit), github.StatusFailure
+}
+
+// approvedBy lists the logins that approved a verdict, in requirement order and
+// without duplicates. Every requirement is approved when the verdict is, so the
+// union of their approvers is what made the pull request mergeable.
+func approvedBy(verdict *rules.Verdict) []string {
+	seen := map[string]bool{}
+	var logins []string
+	for _, requirement := range verdict.Requirements {
+		for _, login := range requirement.ApprovedBy {
+			if seen[login] {
+				continue
+			}
+			seen[login] = true
+			logins = append(logins, login)
+		}
+	}
+	return logins
+}
+
+// pendingApprovers lists the logins the still-outstanding requirements wait for,
+// in requirement order and without duplicates.
+func pendingApprovers(verdict *rules.Verdict) []string {
+	seen := map[string]bool{}
+	var logins []string
+	for _, requirement := range verdict.Requirements {
+		if requirement.Approved {
+			continue
+		}
+		for _, login := range requirement.Approvers {
+			if seen[login] {
+				continue
+			}
+			seen[login] = true
+			logins = append(logins, login)
+		}
+	}
+	return logins
+}
+
+// rulesWithoutApprovers names the matched rules that no login can approve,
+// because the policy lists no approver for them.
+func rulesWithoutApprovers(verdict *rules.Verdict) []string {
+	var rules []string
+	for _, requirement := range verdict.Requirements {
+		if len(requirement.Approvers) == 0 {
+			rules = append(rules, requirement.Rules...)
+		}
+	}
+	return rules
 }
 
 // reportFailure publishes an error status. An internal failure must never leave
@@ -444,12 +497,17 @@ func renderComment(verdict *rules.Verdict, hint string) string {
 	}
 
 	builder.WriteString("\n")
-	if len(verdict.Required) > 0 {
-		fmt.Fprintf(&builder, "Required reviewers: %s (%d approval(s) needed).\n",
-			mentionAll(verdict.Required), verdict.Minimum)
-		fmt.Fprintf(&builder, "Approved by: %s.\n", mentionAllOrNone(verdict.ApprovedBy))
-	} else {
-		builder.WriteString("No reviewer is configured for this repository, so this check cannot pass.\n")
+	if len(verdict.Requirements) > 0 {
+		builder.WriteString("Approval requirements:\n")
+	}
+	for _, requirement := range verdict.Requirements {
+		ruleNames := codeList(requirement.Rules)
+		if len(requirement.Approvers) == 0 {
+			fmt.Fprintf(&builder, "- %s: no approver is configured, so this check cannot pass.\n", ruleNames)
+			continue
+		}
+		fmt.Fprintf(&builder, "- %s: %s (%d approval(s) needed); approved by: %s.\n",
+			ruleNames, mentionAll(requirement.Approvers), verdict.Minimum, mentionAllOrNone(requirement.ApprovedBy))
 	}
 
 	if hint := strings.TrimSpace(hint); hint != "" {
@@ -466,6 +524,14 @@ func distinctRules(matches []rules.Match) int {
 		seen[match.Pattern] = true
 	}
 	return len(seen)
+}
+
+func codeList(values []string) string {
+	spans := make([]string, 0, len(values))
+	for _, value := range values {
+		spans = append(spans, codeSpan(value))
+	}
+	return strings.Join(spans, ", ")
 }
 
 func mentionAll(logins []string) string {
