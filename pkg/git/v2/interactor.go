@@ -500,6 +500,15 @@ func (i *interactor) RemoteUpdate() error {
 	return nil
 }
 
+// Git may echo the resolved remote in its diagnostics. Keep the failure
+// details without repeating the address in the returned error.
+func fetchOutput(out []byte, remote string) string {
+	if remote == "" {
+		return string(out)
+	}
+	return strings.ReplaceAll(string(out), remote, "[remote]")
+}
+
 // Fetch fetches all updates from the remote.
 func (i *interactor) Fetch(arg ...string) error {
 	remote, err := i.remote()
@@ -507,9 +516,9 @@ func (i *interactor) Fetch(arg ...string) error {
 		return fmt.Errorf("could not resolve remote for fetching: %w", err)
 	}
 	arg = append([]string{"fetch", remote}, arg...)
-	i.logger.Infof("Fetching from %s", remote)
+	i.logger.Info("Fetching from remote")
 	if out, err := i.executor.Run(arg...); err != nil {
-		return fmt.Errorf("error fetching: %w %v", err, string(out))
+		return fmt.Errorf("error fetching: %w %s", err, fetchOutput(out, remote))
 	}
 	return nil
 }
@@ -520,9 +529,9 @@ func (i *interactor) FetchRef(refspec string) error {
 	if err != nil {
 		return fmt.Errorf("could not resolve remote for fetching: %w", err)
 	}
-	i.logger.Infof("Fetching %q from %s", refspec, remote)
+	i.logger.Infof("Fetching %q", refspec)
 	if out, err := i.executor.Run("fetch", remote, refspec); err != nil {
-		return fmt.Errorf("error fetching %q: %w %v", refspec, err, string(out))
+		return fmt.Errorf("error fetching %q: %w %s", refspec, err, fetchOutput(out, remote))
 	}
 	return nil
 }
@@ -534,9 +543,9 @@ func (i *interactor) FetchFromRemote(remote RemoteResolver, branch string) error
 		return fmt.Errorf("couldn't get remote: %w", err)
 	}
 
-	i.logger.Infof("Fetching %s from %s", branch, r)
+	i.logger.Infof("Fetching %q", branch)
 	if out, err := i.executor.Run("fetch", r, branch); err != nil {
-		return fmt.Errorf("error fetching %s from %s: %w %v", branch, r, err, string(out))
+		return fmt.Errorf("error fetching %q: %w %s", branch, err, fetchOutput(out, r))
 	}
 	return nil
 }
