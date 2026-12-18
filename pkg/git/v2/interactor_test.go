@@ -17,9 +17,11 @@ limitations under the License.
 package git
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sirupsen/logrus"
@@ -2065,6 +2067,38 @@ func TestInteractor_ShowRef(t *testing.T) {
 			}
 			if actual, expected := e.records, testCase.expectedCalls; !reflect.DeepEqual(actual, expected) {
 				t.Errorf("%s: got incorrect git calls: %v", testCase.name, diff.Diff(actual, expected))
+			}
+		})
+	}
+}
+
+func TestFetchDiagnosticsOmitRemote(t *testing.T) {
+	const address = "https://example.invalid/team/repo"
+	resolve := func() (string, error) { return address, nil }
+	failure := errors.New("exit status 1")
+	for _, tc := range []struct {
+		name    string
+		run     func(*interactor) error
+		command string
+	}{
+		{"fetch", func(i *interactor) error { return i.Fetch() }, "fetch " + address},
+		{"ref", func(i *interactor) error { return i.FetchRef("main") }, "fetch " + address + " main"},
+		{"fork", func(i *interactor) error { return i.FetchFromRemote(resolve, "branch") }, "fetch " + address + " branch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := logrus.New()
+			logger.SetOutput(&logs)
+			ex := &fakeExecutor{responses: map[string]execResponse{
+				tc.command: {err: failure, out: []byte("unavailable: " + address)},
+			}}
+			i := &interactor{executor: ex, remote: resolve, logger: logrus.NewEntry(logger)}
+			err := tc.run(i)
+			if !errors.Is(err, failure) || !strings.Contains(err.Error(), "unavailable") {
+				t.Fatalf("missing fetch failure: %v", err)
+			}
+			if strings.Contains(logs.String(), address) || strings.Contains(err.Error(), address) {
+				t.Error("fetch diagnostics contain the remote address")
 			}
 		})
 	}
