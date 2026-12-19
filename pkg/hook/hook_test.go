@@ -194,3 +194,14 @@ func TestStackedPullRequestActionIsNonComment(t *testing.T) {
 		t.Error("github.PullRequestActionStacked must be present in nonCommentPullRequestActions")
 	}
 }
+
+func TestIssueStatusChangedIsNonComment(t *testing.T) {
+	t.Parallel()
+	const action = "status_changed"
+	if !nonCommentIssueActions[action] {
+		t.Error("an issue status change should be recognized without an unknown-action error")
+	}
+	if got := github.GeneralizeCommentAction(action); got != "" {
+		t.Errorf("issue status change produced a generic comment action %q", got)
+	}
+}

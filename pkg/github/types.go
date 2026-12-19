@@ -824,6 +824,8 @@ const (
 	IssueActionLocked IssueEventAction = "locked"
 	// IssueActionUnlocked means the issue was unlocked.
 	IssueActionUnlocked IssueEventAction = "unlocked"
+	// IssueActionStatusChanged means the issue's status changed.
+	IssueActionStatusChanged IssueEventAction = "status_changed"
 )
 
 // IssueEvent represents an issue event from a webhook payload (not from the events API).
