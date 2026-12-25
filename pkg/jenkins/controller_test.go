@@ -146,11 +146,11 @@ func (f *fjc) Abort(job string, build *Build) error {
 
 type fghc struct {
 	sync.Mutex
-	changes []github.PullRequestChange
+	changes []string
 	err     error
 }
 
-func (f *fghc) GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error) {
+func (f *fghc) GetPullRequestChangedFiles(org, repo string, number int) ([]string, error) {
 	f.Lock()
 	defer f.Unlock()
 	return f.changes, f.err

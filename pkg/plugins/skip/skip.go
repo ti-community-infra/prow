@@ -42,7 +42,7 @@ type githubClient interface {
 	CreateStatus(org, repo, ref string, s github.Status) error
 	GetPullRequest(org, repo string, number int) (*github.PullRequest, error)
 	GetCombinedStatus(org, repo, ref string) (*github.CombinedStatus, error)
-	GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error)
+	GetPullRequestChangedFiles(org, repo string, number int) ([]string, error)
 	GetRef(org, repo, ref string) (string, error)
 }
 

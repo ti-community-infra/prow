@@ -709,12 +709,16 @@ func (c *fakeGitHubClient) GetPullRequests(org, repo string) ([]github.PullReque
 	return c.prs[key], nil
 }
 
-func (c *fakeGitHubClient) GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error) {
+func (c *fakeGitHubClient) GetPullRequestChangedFiles(org, repo string, number int) ([]string, error) {
 	key := orgRepo{org: org, repo: repo}
 	if changes, exist := c.changeErrors[key]; exist && changes.Has(number) {
 		return nil, errors.New("failed to get changes")
 	}
-	return c.changes[key][number], nil
+	var paths []string
+	for _, file := range c.changes[key][number] {
+		paths = append(paths, file.Filename)
+	}
+	return paths, nil
 }
 
 func (c *fakeGitHubClient) GetRef(org, repo, ref string) (string, error) {

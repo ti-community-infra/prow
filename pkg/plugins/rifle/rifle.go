@@ -48,6 +48,7 @@ func init() {
 }
 
 type rifleGitHubClient interface {
+	GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error)
 	reviewer.GitHubClient
 	GetBlame(org, repo, ref, path string) ([]github.BlameRange, error)
 	GetMergeBase(org, repo, base, head string) (string, error)
@@ -268,7 +269,9 @@ func handle(ghc rifleGitHubClient, roc reviewer.RepoOwnersClient, log *logrus.En
 
 	allReviewerCandidates := sets.New[string]()
 	allApproverCandidates := sets.New[string]()
+	paths := make([]string, 0, len(changes))
 	for _, file := range changes {
+		paths = append(paths, file.Filename)
 		allReviewerCandidates = allReviewerCandidates.Union(oc.Reviewers(file.Filename).Set())
 		allApproverCandidates = allApproverCandidates.Union(oc.Approvers(file.Filename).Set())
 	}
@@ -314,14 +317,14 @@ func handle(ghc rifleGitHubClient, roc reviewer.RepoOwnersClient, log *logrus.En
 	var reviewers []string
 	var requiredReviewers []string
 	if reviewerCount != nil {
-		reviewers, requiredReviewers, err = reviewer.GetReviewers(oc, selector, log, pr.User.Login, changes, *reviewerCount)
+		reviewers, requiredReviewers, err = reviewer.GetReviewers(oc, selector, log, pr.User.Login, paths, *reviewerCount)
 		if err != nil {
 			return err
 		}
 		if missing := *reviewerCount - len(reviewers); missing > 0 {
 			if !excludeApprovers {
 				frc := reviewer.FallbackReviewersClient{OwnersClient: oc}
-				approvers, _, err := reviewer.GetReviewers(frc, selector, log, pr.User.Login, changes, *reviewerCount)
+				approvers, _, err := reviewer.GetReviewers(frc, selector, log, pr.User.Login, paths, *reviewerCount)
 				if err != nil {
 					return err
 				}

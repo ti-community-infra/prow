@@ -58,7 +58,7 @@ var (
 
 type githubClient interface {
 	GetPullRequest(org, repo string, number int) (*github.PullRequest, error)
-	GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error)
+	GetPullRequestChangedFiles(org, repo string, number int) ([]string, error)
 	GetIssueLabels(org, repo string, number int) ([]github.Label, error)
 	ListIssueComments(org, repo string, number int) ([]github.IssueComment, error)
 	ListReviews(org, repo string, number int) ([]github.Review, error)
@@ -385,13 +385,9 @@ func handle(log *logrus.Entry, ghc githubClient, repo approvers.Repo, githubConf
 	}
 
 	start := time.Now()
-	changes, err := ghc.GetPullRequestChanges(pr.org, pr.repo, pr.number)
+	filenames, err := ghc.GetPullRequestChangedFiles(pr.org, pr.repo, pr.number)
 	if err != nil {
 		return fetchErr("PR file changes", err)
-	}
-	var filenames []string
-	for _, change := range changes {
-		filenames = append(filenames, change.Filename)
 	}
 	issueLabels, err := ghc.GetIssueLabels(pr.org, pr.repo, pr.number)
 	if err != nil {

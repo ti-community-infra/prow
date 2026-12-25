@@ -75,7 +75,7 @@ func (c *fakeGitHubClient) RequestReview(org, repo string, number int, logins []
 	return nil
 }
 
-func (c *fakeGitHubClient) GetPullRequestChanges(org, repo string, num int) ([]github.PullRequestChange, error) {
+func (c *fakeGitHubClient) GetPullRequestChangedFiles(org, repo string, num int) ([]string, error) {
 	if org != "org" {
 		return nil, errors.New("org should be 'org'")
 	}
@@ -85,7 +85,11 @@ func (c *fakeGitHubClient) GetPullRequestChanges(org, repo string, num int) ([]g
 	if num != 5 {
 		return nil, errors.New("number should be 5")
 	}
-	return c.changes, nil
+	var paths []string
+	for _, file := range c.changes {
+		paths = append(paths, file.Filename)
+	}
+	return paths, nil
 }
 
 func (c *fakeGitHubClient) GetPullRequest(org, repo string, num int) (*github.PullRequest, error) {

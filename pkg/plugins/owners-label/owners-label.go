@@ -52,7 +52,7 @@ type githubClient interface {
 	AddLabel(org, repo string, number int, label string) error
 	GetIssueLabels(org, repo string, number int) ([]github.Label, error)
 	GetRepoLabels(owner, repo string) ([]github.Label, error)
-	GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error)
+	GetPullRequestChangedFiles(org, repo string, number int) ([]string, error)
 }
 
 func handlePullRequest(pc plugins.Agent, pre github.PullRequestEvent) error {
@@ -74,13 +74,13 @@ func handle(ghc githubClient, oc ownersClient, log *logrus.Entry, pre *github.Pu
 	number := pre.Number
 
 	// First see if there are any labels requested based on the files changed.
-	changes, err := ghc.GetPullRequestChanges(org, repo, number)
+	filenames, err := ghc.GetPullRequestChangedFiles(org, repo, number)
 	if err != nil {
 		return fmt.Errorf("error getting PR changes: %w", err)
 	}
 	neededLabels := sets.New[string]()
-	for _, change := range changes {
-		neededLabels.Insert(sets.List(oc.FindLabelsForFile(change.Filename))...)
+	for _, filename := range filenames {
+		neededLabels.Insert(sets.List(oc.FindLabelsForFile(filename))...)
 	}
 	if neededLabels.Len() == 0 {
 		// No labels requested for the given files. Return now to save API tokens.

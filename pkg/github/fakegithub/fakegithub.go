@@ -498,6 +498,17 @@ func (f *FakeClient) CloseIssueAsNotPlanned(org, repo string, number int) error 
 	return nil
 }
 
+// GetPullRequestChangedFiles returns the paths from the configured PR changes.
+func (f *FakeClient) GetPullRequestChangedFiles(org, repo string, number int) ([]string, error) {
+	f.lock.RLock()
+	defer f.lock.RUnlock()
+	var paths []string
+	for _, file := range f.PullRequestChanges[number] {
+		paths = append(paths, file.Filename)
+	}
+	return paths, nil
+}
+
 // GetPullRequestChanges returns the file modifications in a PR.
 func (f *FakeClient) GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error) {
 	f.lock.RLock()

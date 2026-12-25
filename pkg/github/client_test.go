@@ -30,6 +30,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -4929,6 +4930,70 @@ func TestMergeAsyncForStackedPR(t *testing.T) {
 			}
 			if calls := server.callCount(http.MethodPut, mergeAsyncPath); calls != 1 {
 				t.Errorf("expected exactly one asynchronous merge request, got %d", calls)
+			}
+		})
+	}
+}
+
+func TestGetPullRequestChangedFiles(t *testing.T) {
+	const first = `{"baseRefOid":"a","headRefOid":"b","changedFiles":2,"files":{"nodes":[{"path":"one"}],"pageInfo":{"hasNextPage":true,"endCursor":"next"}}}`
+	const last = `{"baseRefOid":"a","headRefOid":"b","changedFiles":2,"files":{"nodes":[{"path":"two"}],"pageInfo":{"hasNextPage":false}}}`
+	for _, tc := range []struct {
+		name  string
+		pages []string
+		want  []string
+	}{
+		{"two pages", []string{first, last}, []string{"one", "two"}},
+		{"empty", []string{`{"changedFiles":0,"files":{"nodes":[],"pageInfo":{"hasNextPage":false}}}`}, []string{}},
+		{"missing files", []string{`{"files":null}`}, nil},
+		{"truncated", []string{last}, nil},
+		{"missing cursor", []string{strings.Replace(first, "next", "", 1)}, nil},
+		{"duplicate", []string{first, strings.Replace(last, "two", "one", 1)}, nil},
+		{"updated head", []string{first, strings.Replace(last, `"b"`, `"c"`, 1)}, nil},
+		{"second page error", []string{first, ""}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Query     string
+					Variables map[string]any
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					w.WriteHeader(400)
+					return
+				}
+				if page >= len(tc.pages) {
+					t.Error("unexpected extra page")
+					w.WriteHeader(400)
+					return
+				}
+				var after any
+				if page > 0 {
+					after = "next"
+				}
+				if req.Variables["after"] != after || req.Variables["owner"] != "org" ||
+					req.Variables["name"] != "repo" || req.Variables["number"] != float64(42) ||
+					!strings.Contains(req.Query, "nodes{path}") || !strings.Contains(req.Query, "headRefOid") {
+					t.Errorf("unexpected request: %+v", req)
+				}
+				pr := tc.pages[page]
+				page++
+				if pr == "" {
+					fmt.Fprint(w, `{"errors":[{"message":"failed"}]}`)
+					return
+				}
+				fmt.Fprintf(w, `{"data":{"repository":{"pullRequest":%s}}}`, pr)
+			}))
+			defer server.Close()
+			c, err := NewClient(func() []byte { return []byte("test") }, func(b []byte) []byte { return b }, server.URL, server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := c.GetPullRequestChangedFiles("org", "repo", 42)
+			if (err != nil) != (tc.want == nil) || (err != nil && got != nil) || !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v, %v; want %v", got, err, tc.want)
 			}
 		})
 	}

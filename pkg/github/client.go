@@ -135,6 +135,7 @@ type PullRequestClient interface {
 	CreatePullRequest(org, repo, title, body, head, base string, canModify bool) (int, error)
 	CreatePullRequestWithDraft(org, repo, title, body, head, base string, canModify, draft bool) (int, error)
 	UpdatePullRequest(org, repo string, number int, title, body *string, open *bool, branch *string, canModify *bool) error
+	GetPullRequestChangedFiles(org, repo string, number int) ([]string, error)
 	GetPullRequestChanges(org, repo string, number int) ([]PullRequestChange, error)
 	ListPullRequestComments(org, repo string, number int) ([]ReviewComment, error)
 	CreatePullRequestReviewComment(org, repo string, number int, rc ReviewComment) error
@@ -2583,6 +2584,76 @@ func (c *client) UpdatePullRequest(org, repo string, number int, title, body *st
 		exitCodes:   []int{200},
 	}, nil)
 	return err
+}
+
+// GetPullRequestChangedFiles fetches paths without asking GitHub to render
+// patches, which can time out on large diffs. Never return partial results
+// to callers that use the paths to determine required approvals.
+func (c *client) GetPullRequestChangedFiles(org, repo string, number int) ([]string, error) {
+	defer c.log("GetPullRequestChangedFiles", org, repo, number)()
+	if c.fake {
+		return nil, nil
+	}
+	vars := map[string]interface{}{
+		"owner":  githubql.String(org),
+		"name":   githubql.String(repo),
+		"number": githubql.Int(number),
+		"after":  (*githubql.String)(nil),
+	}
+	var paths []string
+	seen := make(map[string]bool)
+	type Revision struct {
+		BaseRefOID   string
+		HeadRefOID   string
+		ChangedFiles int
+	}
+	var initial Revision
+	for {
+		var query struct {
+			Repository struct {
+				PullRequest struct {
+					Revision
+					Files *struct {
+						Nodes    []struct{ Path string }
+						PageInfo struct {
+							HasNextPage bool
+							EndCursor   githubql.String
+						}
+					} `graphql:"files(first: 100, after: $after)"`
+				} `graphql:"pullRequest(number: $number)"`
+			} `graphql:"repository(owner: $owner, name: $name)"`
+		}
+		if err := c.QueryWithGitHubAppsSupport(context.Background(), &query, vars, org); err != nil {
+			return nil, fmt.Errorf("querying changed files for %s/%s#%d: %w", org, repo, number, err)
+		}
+		pr := query.Repository.PullRequest
+		if pr.Files == nil {
+			return nil, fmt.Errorf("missing files for %s/%s#%d", org, repo, number)
+		}
+		if len(paths) == 0 {
+			initial = pr.Revision
+		} else if initial != pr.Revision {
+			return nil, fmt.Errorf("%s/%s#%d changed during pagination", org, repo, number)
+		}
+		for _, node := range pr.Files.Nodes {
+			if node.Path == "" || seen[node.Path] {
+				return nil, fmt.Errorf("empty or duplicate file path for %s/%s#%d", org, repo, number)
+			}
+			seen[node.Path] = true
+			paths = append(paths, node.Path)
+		}
+		page := pr.Files.PageInfo
+		if !page.HasNextPage {
+			if len(paths) != pr.ChangedFiles {
+				return nil, fmt.Errorf("got %d of %d changed files for %s/%s#%d", len(paths), pr.ChangedFiles, org, repo, number)
+			}
+			return paths, nil
+		}
+		if page.EndCursor == "" || len(pr.Files.Nodes) == 0 || len(paths) >= pr.ChangedFiles {
+			return nil, fmt.Errorf("invalid file pagination for %s/%s#%d", org, repo, number)
+		}
+		vars["after"] = &page.EndCursor
+	}
 }
 
 // GetPullRequestChanges gets a list of files modified in a pull request.

@@ -245,7 +245,7 @@ func commentMatchesTrigger(text string, presubmits []config.Presubmit) bool {
 
 type GitHubClient interface {
 	GetCombinedStatus(org, repo, ref string) (*github.CombinedStatus, error)
-	GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error)
+	GetPullRequestChangedFiles(org, repo string, number int) ([]string, error)
 }
 
 // FilterPresubmits determines which presubmits should run. We only want to

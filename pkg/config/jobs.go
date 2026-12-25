@@ -31,7 +31,6 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 	prowapi "sigs.k8s.io/prow/pkg/apis/prowjobs/v1"
-	"sigs.k8s.io/prow/pkg/github"
 )
 
 const (
@@ -570,7 +569,7 @@ func (ps Presubmit) ContextRequired() bool {
 type ChangedFilesProvider func() ([]string, error)
 
 type githubClient interface {
-	GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error)
+	GetPullRequestChangedFiles(org, repo string, number int) ([]string, error)
 }
 
 // NewGitHubDeferredChangedFilesProvider uses a closure to lazily retrieve the file changes only if they are needed.
@@ -581,13 +580,11 @@ func NewGitHubDeferredChangedFilesProvider(client githubClient, org, repo string
 	return func() ([]string, error) {
 		// Fetch the changed files from github at most once.
 		if changedFiles == nil {
-			changes, err := client.GetPullRequestChanges(org, repo, num)
+			changes, err := client.GetPullRequestChangedFiles(org, repo, num)
 			if err != nil {
 				return nil, fmt.Errorf("error getting pull request changes: %w", err)
 			}
-			for _, change := range changes {
-				changedFiles = append(changedFiles, change.Filename)
-			}
+			changedFiles = changes
 		}
 		return changedFiles, nil
 	}
