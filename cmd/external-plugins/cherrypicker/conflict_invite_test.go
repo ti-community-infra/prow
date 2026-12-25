@@ -82,7 +82,7 @@ func TestConflictPolicies(t *testing.T) {
 	}
 }
 
-func TestConflictHoldPolicyOpensHeldPullRequest(t *testing.T) {
+func TestConflictHoldPolicyOpensHeldDraftPullRequest(t *testing.T) {
 	lg, c := makeFakeRepoWithCommit(localgit.NewV2, t)
 
 	// The default branch name depends on the git configuration, so remember
@@ -146,6 +146,9 @@ func TestConflictHoldPolicyOpensHeldPullRequest(t *testing.T) {
 	if len(ghc.prs) != 1 {
 		t.Fatalf("expected one held pull request, got %d (comments: %v)", len(ghc.prs), ghc.comments)
 	}
+	if !ghc.prs[0].Draft {
+		t.Error("expected a conflicted cherry-pick to be created as draft before CI triggers")
+	}
 	held := false
 	for _, label := range ghc.prs[0].Labels {
 		if label.Name == "do-not-merge/hold" {
@@ -157,12 +160,12 @@ func TestConflictHoldPolicyOpensHeldPullRequest(t *testing.T) {
 	}
 	pinged := false
 	for _, comment := range ghc.comments {
-		if strings.Contains(comment, "/unhold") {
+		if strings.Contains(comment, "/unhold") && strings.Contains(comment, "Ready for review") {
 			pinged = true
 		}
 	}
 	if !pinged {
-		t.Errorf("expected the /unhold instructions, got %v", ghc.comments)
+		t.Errorf("expected the Ready for review and /unhold instructions, got %v", ghc.comments)
 	}
 }
 

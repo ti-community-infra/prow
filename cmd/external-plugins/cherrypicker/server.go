@@ -60,7 +60,7 @@ type githubClient interface {
 	AddLabel(org, repo string, number int, label string) error
 	AssignIssue(org, repo string, number int, logins []string) error
 	CreateComment(org, repo string, number int, comment string) error
-	CreatePullRequest(org, repo, title, body, head, base string, canModify bool) (int, error)
+	CreatePullRequestWithDraft(org, repo, title, body, head, base string, canModify, draft bool) (int, error)
 	CreateIssue(org, repo, title, body string, milestone int, labels, assignees []string) (int, error)
 	GetPullRequest(org, repo string, number int) (*github.PullRequest, error)
 	GetPullRequestPatch(org, repo string, number int) ([]byte, error)
@@ -776,7 +776,8 @@ func (s *Server) handle(logger logrus.FieldLogger, requester string, comment *gi
 		return utilerrors.NewAggregate([]error{pushErr, s.createComment(logger, org, repo, num, comment, resp)})
 	}
 
-	// Open a PR in GitHub.
+	// Open a PR in GitHub. Conflicted PRs must be drafts at creation so the
+	// opened webhook cannot trigger automatic presubmits before we add hold.
 	var kindLabels []string
 	var sourceLabels []github.Label
 	if labels, err := s.ghc.GetIssueLabels(org, repo, num); err != nil {
@@ -797,7 +798,7 @@ func (s *Server) handle(logger logrus.FieldLogger, requester string, comment *gi
 		head = newBranch
 	}
 
-	createdNum, maintainerEdits, err := s.createPullRequest(logger, org, repo, title, cherryPickBody, head, targetBranch)
+	createdNum, maintainerEdits, err := s.createPullRequest(logger, org, repo, title, cherryPickBody, head, targetBranch, conflicts)
 	if err != nil {
 		logger.WithError(err).Warn("failed to create new pull request")
 		resp := fmt.Sprintf("new pull request could not be created: %v", err)
@@ -831,8 +832,9 @@ func (s *Server) handle(logger logrus.FieldLogger, requester string, comment *gi
 	}
 
 	if conflicts {
-		instructions := fmt.Sprintf("@%s This PR has conflicts, I have held it. "+
-			"Please resolve them or ask others to resolve them, then comment `/unhold` to remove the hold label.", requester)
+		instructions := fmt.Sprintf("@%s This PR has conflicts, I have held it and opened it as a draft. "+
+			"Please resolve them or ask others to resolve them. Then mark the PR as Ready for review "+
+			"(or ask a maintainer to do so) to trigger CI, and comment `/unhold` to remove the hold label.", requester)
 		instructions += forkPushHint(pushOrg, org, repo, createdNum, maintainerEdits)
 		if err := s.ghc.CreateComment(org, repo, createdNum, instructions); err != nil {
 			logger.WithError(err).Warn("failed to comment the conflict instructions")
@@ -847,8 +849,8 @@ func (s *Server) handle(logger logrus.FieldLogger, requester string, comment *gi
 // may not grant it, so fall back to a pull request without it instead of
 // failing the cherry-pick. The returned boolean reports whether maintainer
 // edits were enabled.
-func (s *Server) createPullRequest(logger logrus.FieldLogger, org, repo, title, body, head, base string) (int, bool, error) {
-	num, err := s.ghc.CreatePullRequest(org, repo, title, body, head, base, true)
+func (s *Server) createPullRequest(logger logrus.FieldLogger, org, repo, title, body, head, base string, draft bool) (int, bool, error) {
+	num, err := s.ghc.CreatePullRequestWithDraft(org, repo, title, body, head, base, true, draft)
 	if err == nil {
 		return num, true, nil
 	}
@@ -857,7 +859,7 @@ func (s *Server) createPullRequest(logger logrus.FieldLogger, org, repo, title, 
 	}
 
 	logger.WithError(err).Info("GitHub refused to let maintainers edit the cherry-pick branch, retrying without it.")
-	num, err = s.ghc.CreatePullRequest(org, repo, title, body, head, base, false)
+	num, err = s.ghc.CreatePullRequestWithDraft(org, repo, title, body, head, base, false, draft)
 	return num, false, err
 }
 

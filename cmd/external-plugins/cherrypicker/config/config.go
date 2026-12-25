@@ -45,8 +45,8 @@ const (
 	// OnConflictIssue comments the failure, opens an issue assigned to the
 	// requester and stops.
 	OnConflictIssue OnConflict = "issue"
-	// OnConflictHold opens the cherry-pick PR with conflict markers, holds it
-	// and asks the requester to resolve the conflicts.
+	// OnConflictHold opens a draft cherry-pick PR with conflict markers, holds
+	// it and asks the requester to resolve the conflicts.
 	OnConflictHold OnConflict = "hold"
 	// OnConflictFail comments the failure and stops without a branch or PR.
 	OnConflictFail OnConflict = "fail"

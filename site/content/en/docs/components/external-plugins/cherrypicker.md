@@ -36,4 +36,11 @@ the cherry-pick branch without extra permissions. Anyone else who needs to push
 (for example to resolve conflicts) can comment `/cherry-pick-invite` on the
 cherry-pick pull request to be invited as a collaborator of the bot's fork.
 
+With the `hold` conflict policy, the bot opens a conflicted cherry-pick as a
+draft at creation and adds the `do-not-merge/hold` label. This avoids automatic
+Prow presubmits on known-conflicted commits. After resolving the conflicts, mark
+the PR as Ready for review (or ask a maintainer to do so) to start normal CI,
+and comment `/unhold`. Clean cherry-picks are opened ready for review as before;
+manual test commands are unchanged.
+
 Required scopes for the oauth token that need to be used are `read:org` and `repo`.

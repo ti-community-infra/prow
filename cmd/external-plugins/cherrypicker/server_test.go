@@ -181,7 +181,7 @@ func (f *fghc) CreateIssue(org, repo, title, body string, milestone int, labels,
 	return num, nil
 }
 
-func (f *fghc) CreatePullRequest(org, repo, title, body, head, base string, canModify bool) (int, error) {
+func (f *fghc) CreatePullRequestWithDraft(org, repo, title, body, head, base string, canModify, draft bool) (int, error) {
 	f.Lock()
 	defer f.Unlock()
 	f.createPRCalls = append(f.createPRCalls, canModify)
@@ -203,6 +203,7 @@ func (f *fghc) CreatePullRequest(org, repo, title, body, head, base string, canM
 		Title:  title,
 		Body:   body,
 		Number: num,
+		Draft:  draft,
 		Head:   github.PullRequestBranch{Ref: head},
 		Base:   github.PullRequestBranch{Ref: base},
 	})
@@ -404,6 +405,9 @@ func testCherryPickIC(clients localgit.Clients, t *testing.T) {
 
 		if _, err := s.handleIssueComment(logrus.NewEntry(logrus.StandardLogger()), ic); err != nil {
 			t.Fatalf("unexpected error: %v", err)
+		}
+		if ghc.prs[0].Draft {
+			t.Error("clean cherry-pick must be ready for review")
 		}
 		got := prToString(ghc.prs[0])
 		if got != expected {

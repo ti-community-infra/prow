@@ -1922,6 +1922,56 @@ func TestReopenIssue(t *testing.T) {
 	}
 }
 
+func TestCreatePullRequestDraftState(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		draft     bool
+		canModify bool
+	}{
+		{name: "existing ready PR", canModify: true},
+		{name: "draft with maintainer edits", draft: true, canModify: true},
+		{name: "draft without maintainer edits", draft: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/repos/k8s/kuber/pulls" {
+					t.Errorf("Unexpected request: %s %s", r.Method, r.URL.Path)
+				}
+				var data map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+					t.Errorf("Could not decode request: %v", err)
+					http.Error(w, "bad request", http.StatusBadRequest)
+					return
+				}
+				want := map[string]any{
+					"title": "title", "body": "body", "head": "bot:branch", "base": "main",
+					"maintainer_can_modify": tc.canModify,
+				}
+				if tc.draft {
+					want["draft"] = true
+				}
+				if diff := cmp.Diff(want, data); diff != "" {
+					t.Errorf("Unexpected request body (-want +got): %s", diff)
+				}
+				w.WriteHeader(http.StatusCreated)
+				fmt.Fprint(w, `{"number": 42}`)
+			}))
+			defer ts.Close()
+			c := getClient(ts.URL)
+			var num int
+			var err error
+			if tc.draft {
+				num, err = c.CreatePullRequestWithDraft("k8s", "kuber", "title", "body", "bot:branch", "main", tc.canModify, true)
+			} else {
+				num, err = c.CreatePullRequest("k8s", "kuber", "title", "body", "bot:branch", "main", tc.canModify)
+			}
+			if err != nil || num != 42 {
+				t.Errorf("Expected PR 42, got %d, error %v", num, err)
+			}
+		})
+	}
+}
+
 func TestClosePullRequest(t *testing.T) {
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPatch {
