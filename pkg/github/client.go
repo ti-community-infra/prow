@@ -133,6 +133,7 @@ type PullRequestClient interface {
 	GetPullRequestDiff(org, repo string, number int) ([]byte, error)
 	GetPullRequestPatch(org, repo string, number int) ([]byte, error)
 	CreatePullRequest(org, repo, title, body, head, base string, canModify bool) (int, error)
+	CreatePullRequestWithDraft(org, repo, title, body, head, base string, canModify, draft bool) (int, error)
 	UpdatePullRequest(org, repo string, number int, title, body *string, open *bool, branch *string, canModify *bool) error
 	GetPullRequestChanges(org, repo string, number int) ([]PullRequestChange, error)
 	ListPullRequestComments(org, repo string, number int) ([]ReviewComment, error)
@@ -2497,6 +2498,12 @@ func (c *client) GetPullRequestPatch(org, repo string, number int) ([]byte, erro
 //
 // See https://developer.github.com/v3/pulls/#create-a-pull-request
 func (c *client) CreatePullRequest(org, repo, title, body, head, base string, canModify bool) (int, error) {
+	return c.CreatePullRequestWithDraft(org, repo, title, body, head, base, canModify, false)
+}
+
+// CreatePullRequestWithDraft creates a pull request with the supplied draft state
+// in the initial request, before GitHub emits the opened webhook.
+func (c *client) CreatePullRequestWithDraft(org, repo, title, body, head, base string, canModify, draft bool) (int, error) {
 	durationLogger := c.log("CreatePullRequest", org, repo, title)
 	defer durationLogger()
 
@@ -2508,6 +2515,7 @@ func (c *client) CreatePullRequest(org, repo, title, body, head, base string, ca
 		// MaintainerCanModify allows maintainers of the repo to modify this
 		// pull request, eg. push changes to it before merging.
 		MaintainerCanModify bool `json:"maintainer_can_modify"`
+		Draft               bool `json:"draft,omitempty"`
 	}{
 		Title: title,
 		Body:  body,
@@ -2515,6 +2523,7 @@ func (c *client) CreatePullRequest(org, repo, title, body, head, base string, ca
 		Base:  base,
 
 		MaintainerCanModify: canModify,
+		Draft:               draft,
 	}
 	var resp struct {
 		Num int `json:"number"`

@@ -1251,6 +1251,10 @@ func (f *FakeClient) GetTeamBySlug(slug string, org string) (*github.Team, error
 }
 
 func (f *FakeClient) CreatePullRequest(org, repo, title, body, head, base string, canModify bool) (int, error) {
+	return f.CreatePullRequestWithDraft(org, repo, title, body, head, base, canModify, false)
+}
+
+func (f *FakeClient) CreatePullRequestWithDraft(org, repo, title, body, head, base string, canModify, draft bool) (int, error) {
 	f.lock.Lock()
 	defer f.lock.Unlock()
 	if f.PullRequests == nil {
@@ -1265,6 +1269,7 @@ func (f *FakeClient) CreatePullRequest(org, repo, title, body, head, base string
 		}
 		f.PullRequests[i] = &github.PullRequest{
 			Number: i,
+			Draft:  draft,
 			Base: github.PullRequestBranch{
 				Ref:  base,
 				Repo: github.Repo{Owner: github.User{Login: org}, Name: repo},

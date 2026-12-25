@@ -233,7 +233,7 @@ func TestCreatePullRequest(t *testing.T) {
 		ghc := &fghc{}
 		s := &Server{ghc: ghc}
 
-		num, maintainerEdits, err := s.createPullRequest(logger, "base-org", "repo", "title", "body", "bot-org:branch", "main")
+		num, maintainerEdits, err := s.createPullRequest(logger, "base-org", "repo", "title", "body", "bot-org:branch", "main", false)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -242,6 +242,9 @@ func TestCreatePullRequest(t *testing.T) {
 		}
 		if !maintainerEdits {
 			t.Error("expected maintainer edits to be enabled")
+		}
+		if len(ghc.prs) != 1 || ghc.prs[0].Draft {
+			t.Error("normal pull request must not be a draft")
 		}
 		if want := []bool{true}; !reflect.DeepEqual(ghc.createPRCalls, want) {
 			t.Errorf("expected canModify calls %v, got %v", want, ghc.createPRCalls)
@@ -252,7 +255,7 @@ func TestCreatePullRequest(t *testing.T) {
 		ghc := &fghc{createPRErrors: []error{forkCollabError{}}}
 		s := &Server{ghc: ghc}
 
-		num, maintainerEdits, err := s.createPullRequest(logger, "base-org", "repo", "title", "body", "bot-org:branch", "main")
+		num, maintainerEdits, err := s.createPullRequest(logger, "base-org", "repo", "title", "body", "bot-org:branch", "main", true)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -261,6 +264,9 @@ func TestCreatePullRequest(t *testing.T) {
 		}
 		if maintainerEdits {
 			t.Error("expected maintainer edits to be disabled after the fallback")
+		}
+		if len(ghc.prs) != 1 || !ghc.prs[0].Draft {
+			t.Error("fork-collaboration fallback must preserve draft state")
 		}
 		if want := []bool{true, false}; !reflect.DeepEqual(ghc.createPRCalls, want) {
 			t.Errorf("expected canModify calls %v, got %v", want, ghc.createPRCalls)
@@ -271,7 +277,7 @@ func TestCreatePullRequest(t *testing.T) {
 		ghc := &fghc{createPRErrors: []error{errors.New("boom")}}
 		s := &Server{ghc: ghc}
 
-		if _, _, err := s.createPullRequest(logger, "base-org", "repo", "title", "body", "bot-org:branch", "main"); err == nil {
+		if _, _, err := s.createPullRequest(logger, "base-org", "repo", "title", "body", "bot-org:branch", "main", false); err == nil {
 			t.Fatal("expected an error")
 		}
 		if want := []bool{true}; !reflect.DeepEqual(ghc.createPRCalls, want) {
