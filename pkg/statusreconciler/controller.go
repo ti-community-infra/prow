@@ -123,7 +123,7 @@ func (t *kubeProwJobTriggerer) runAndSkip(pr *github.PullRequest, requestedJobs 
 
 type githubClient interface {
 	GetPullRequests(org, repo string) ([]github.PullRequest, error)
-	GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error)
+	GetPullRequestChangedFiles(org, repo string, number int) ([]string, error)
 }
 
 type trustedChecker interface {

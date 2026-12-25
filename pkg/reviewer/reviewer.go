@@ -70,7 +70,6 @@ func (foc FallbackReviewersClient) RequiredReviewers(path string) sets.Set[strin
 type GitHubClient interface {
 	RequestReview(org string, repo string, number int, logins []string) error
 	FindIssuesWithOrg(org string, query string, sort string, asc bool) ([]github.Issue, error)
-	GetPullRequestChanges(org string, repo string, number int) ([]github.PullRequestChange, error)
 	GetPullRequest(org string, repo string, number int) (*github.PullRequest, error)
 	Query(context.Context, any, map[string]any) error
 }
@@ -89,7 +88,7 @@ func ConfigString(pluginName string, reviewCount int) string {
 	return fmt.Sprintf("%s is currently configured to request reviews from %d reviewer%s.", pluginName, reviewCount, pluralSuffix)
 }
 
-func GetReviewers(rc ReviewersClient, selector ReviewerSelector, log *logrus.Entry, author string, files []github.PullRequestChange, minReviewers int) ([]string, []string, error) {
+func GetReviewers(rc ReviewersClient, selector ReviewerSelector, log *logrus.Entry, author string, files []string, minReviewers int) ([]string, []string, error) {
 	authorSet := sets.New[string](github.NormLogin(author))
 	reviewers := layeredsets.NewString()
 	requiredReviewers := sets.New[string]()
@@ -100,15 +99,15 @@ func GetReviewers(rc ReviewersClient, selector ReviewerSelector, log *logrus.Ent
 	}
 
 	for _, file := range files {
-		ownersFile := rc.FindReviewersOwnersForFile(file.Filename)
+		ownersFile := rc.FindReviewersOwnersForFile(file)
 		if ownersSeen.Has(ownersFile) {
 			continue
 		}
 		ownersSeen.Insert(ownersFile)
 
-		requiredReviewers.Insert(rc.RequiredReviewers(file.Filename).UnsortedList()...)
+		requiredReviewers.Insert(rc.RequiredReviewers(file).UnsortedList()...)
 
-		fileUnusedLeaves := layeredsets.NewString(sets.List(rc.LeafReviewers(file.Filename))...).Difference(reviewers.Set()).Difference(authorSet)
+		fileUnusedLeaves := layeredsets.NewString(sets.List(rc.LeafReviewers(file))...).Difference(reviewers.Set()).Difference(authorSet)
 		if fileUnusedLeaves.Len() == 0 {
 			continue
 		}
@@ -129,7 +128,7 @@ func GetReviewers(rc ReviewersClient, selector ReviewerSelector, log *logrus.Ent
 		if reviewers.Len() >= minReviewers {
 			break
 		}
-		fileReviewers := rc.Reviewers(file.Filename).Difference(authorSet)
+		fileReviewers := rc.Reviewers(file).Difference(authorSet)
 		for reviewers.Len() < minReviewers && fileReviewers.Len() > 0 {
 			if r := selector(&fileReviewers); r != "" {
 				reviewers.Insert(2, r)

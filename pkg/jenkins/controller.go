@@ -52,7 +52,7 @@ type jenkinsClient interface {
 
 type githubClient interface {
 	reportlib.GitHubClient
-	GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error)
+	GetPullRequestChangedFiles(org, repo string, number int) ([]string, error)
 }
 
 type syncFn func(prowapi.ProwJob, chan<- prowapi.ProwJob, map[string]Build) error

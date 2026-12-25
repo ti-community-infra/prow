@@ -132,7 +132,7 @@ type githubClient interface {
 	RemoveLabel(owner, repo string, number int, label string) error
 	GetIssueLabels(org, repo string, number int) ([]github.Label, error)
 	GetPullRequest(org, repo string, number int) (*github.PullRequest, error)
-	GetPullRequestChanges(org, repo string, number int) ([]github.PullRequestChange, error)
+	GetPullRequestChangedFiles(org, repo string, number int) ([]string, error)
 	ListIssueComments(org, repo string, number int) ([]github.IssueComment, error)
 	DeleteComment(org, repo string, ID int) error
 	BotUserChecker() (func(candidate string) bool, error)
@@ -649,13 +649,9 @@ func loadRepoOwners(gc githubClient, ownersClient repoowners.Interface, org, rep
 
 // getChangedFiles returns all the changed files for the provided pull request.
 func getChangedFiles(gc githubClient, org, repo string, number int) ([]string, error) {
-	changes, err := gc.GetPullRequestChanges(org, repo, number)
+	filenames, err := gc.GetPullRequestChangedFiles(org, repo, number)
 	if err != nil {
-		return nil, fmt.Errorf("cannot get PR changes for %s/%s#%d", org, repo, number)
-	}
-	var filenames []string
-	for _, change := range changes {
-		filenames = append(filenames, change.Filename)
+		return nil, fmt.Errorf("cannot get PR changes for %s/%s#%d: %w", org, repo, number, err)
 	}
 	return filenames, nil
 }
